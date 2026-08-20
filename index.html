@@ -76,6 +76,12 @@
     cursor:pointer;font-size:16px;line-height:1;
   }
   .icon-btn:hover{background:rgba(255,255,255,0.16);}
+  .save-indicator{
+    display:flex;align-items:center;gap:6px;font-family:'Inter',sans-serif;font-size:12px;color:rgba(242,239,228,0.6);
+    opacity:0;transition:opacity .4s;white-space:nowrap;
+  }
+  .save-indicator.show{opacity:1;}
+  .save-dot{width:6px;height:6px;border-radius:50%;background:#7ec99c;display:inline-block;}
 
   /* ---------- Canvas ---------- */
   .canvas-wrap{position:relative;flex:1;overflow:hidden;background:var(--paper);}
@@ -129,6 +135,28 @@
     display:flex;flex-direction:column;border-left:3px double var(--garnet);
   }
   .panel.show{transform:translateX(0);}
+  .index-panel{
+    position:fixed;top:0;left:0;height:100%;width:300px;max-width:88vw;
+    background:var(--card-bg);z-index:31;box-shadow:8px 0 24px var(--shadow);
+    transform:translateX(-100%);transition:transform .25s ease;
+    display:flex;flex-direction:column;border-right:3px double var(--garnet);
+  }
+  .index-panel.show{transform:translateX(0);}
+  .index-head{
+    padding:18px 20px 12px;border-bottom:1px solid var(--paper-line);
+    display:flex;justify-content:space-between;align-items:center;
+  }
+  .index-head h3{font-family:'Cormorant Garamond',serif;font-size:20px;margin:0;font-weight:600;color:var(--ink-soft);}
+  .index-head .close{cursor:pointer;font-size:18px;color:var(--ink-soft);background:none;border:none;line-height:1;padding:4px;}
+  #indexFilter{margin:14px 20px 8px;width:calc(100% - 40px);}
+  .index-list{overflow-y:auto;flex:1;padding:4px 12px 20px;}
+  .index-item{
+    display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+    padding:9px 10px;border-radius:8px;cursor:pointer;font-family:'EB Garamond',serif;
+  }
+  .index-item:hover{background:var(--paper-dark);}
+  .index-item .nm{font-size:15px;color:var(--ink);}
+  .index-item .dt{font-size:11px;color:#8a7c66;font-family:'Inter',sans-serif;white-space:nowrap;}
   .panel-head{
     padding:20px 24px 14px;border-bottom:1px solid var(--paper-line);
     display:flex;justify-content:space-between;align-items:flex-start;gap:10px;
@@ -224,7 +252,7 @@
   /* ---------- Print ---------- */
   @media print{
     @page{ size: A3 landscape; margin: 12mm; }
-    header.toolbar, .zoom-controls, .legend, .panel, .overlay, #toast, .ascendency-banner{ display:none !important; }
+    header.toolbar, .zoom-controls, .legend, .panel, .index-panel, .overlay, #toast, .ascendency-banner{ display:none !important; }
     body{ background:#fff !important; overflow:visible !important; }
     .canvas-wrap{ overflow:visible !important; height:auto !important; }
     #svgHost{ width:100% !important; height:auto !important; }
@@ -254,11 +282,14 @@
       <span class="eyebrow">Árbol genealógico</span>
       <input id="familyName" type="text" placeholder="Nombre de la familia…" />
     </div>
-    <input id="searchBox" type="text" placeholder="Buscar por nombre…" />
+    <button class="icon-btn" id="btnIndex" title="Índice de personas">☰</button>
+    <input id="searchBox" type="text" placeholder="Buscar por nombre… (Enter para ir)" />
     <div class="spacer"></div>
+    <span class="save-indicator" id="saveIndicator"><span class="save-dot"></span>Guardado</span>
     <button class="btn primary" id="btnAdd">+ Añadir persona</button>
     <button class="btn ghost" id="btnPrint">Imprimir</button>
-    <button class="btn ghost" id="btnExport">Exportar</button>
+    <button class="btn ghost" id="btnExportPng">Exportar PNG</button>
+    <button class="btn ghost" id="btnExport">Exportar JSON</button>
     <button class="btn ghost" id="btnImport">Importar</button>
     <button class="icon-btn" id="btnReset" title="Borrar todos los datos">⟲</button>
     <input type="file" id="fileInput" accept="application/json" />
@@ -291,6 +322,15 @@
 
 <div class="overlay" id="overlay"></div>
 
+<div class="index-panel" id="indexPanel">
+  <div class="index-head">
+    <h3>Índice de personas</h3>
+    <button class="close" id="indexClose">✕</button>
+  </div>
+  <input id="indexFilter" type="text" placeholder="Filtrar por nombre…" />
+  <div class="index-list" id="indexList"></div>
+</div>
+
 <div class="panel" id="panel">
   <div class="panel-head">
     <h3 id="panelTitle">Nueva persona</h3>
@@ -317,6 +357,7 @@
   let saveTimer = null;
   let view = { scale: 1, tx: 0, ty: 0 };
   let layoutCache = null;
+  let lastRenderMeta = null;
 
   const $ = (sel) => document.querySelector(sel);
   const svgHost = $("#svgHost");
@@ -353,10 +394,18 @@
     saveTimer = setTimeout(()=>{
       try{
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        showSaveIndicator();
       }catch(e){
         toast("No se pudo guardar. El almacenamiento del navegador podría estar lleno o bloqueado.");
       }
     }, 500);
+  }
+
+  function showSaveIndicator(){
+    const ind = $("#saveIndicator");
+    ind.classList.add("show");
+    clearTimeout(ind._timer);
+    ind._timer = setTimeout(()=> ind.classList.remove("show"), 1800);
   }
 
   // ---------------- Data helpers ----------------
@@ -592,7 +641,7 @@
     $("#printTitle").textContent = state.familyName || "Árbol genealógico";
     $("#printDate").textContent = "Generado el " + new Date().toLocaleDateString('es-ES', {year:'numeric',month:'long',day:'numeric'});
     updateAscendencyBanner();
-    if(!layoutCache) return;
+    if(!layoutCache){ lastRenderMeta = null; return; }
 
     const { rows, coords, maxGen, people } = layoutCache;
     let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
@@ -603,6 +652,7 @@
     const pad = 100;
     const totalW = (maxX-minX)+pad*2, totalH = (maxY-minY)+pad*2;
     const offX = pad-minX, offY = pad-minY;
+    lastRenderMeta = { offX, offY, totalW, totalH, coords };
 
     svgHost.setAttribute("viewBox", `0 0 ${totalW} ${totalH}`);
 
@@ -739,14 +789,39 @@
 
   // ---------------- Search ----------------
   $("#searchBox").addEventListener("input", (e)=>{ searchTerm = e.target.value; render(); });
+  $("#searchBox").addEventListener("keydown", (e)=>{
+    if(e.key !== "Enter") return;
+    const term = searchTerm.trim().toLowerCase();
+    if(!term) return;
+    const match = personsList().find(p=> fullName(p).toLowerCase().includes(term));
+    if(match) centerOnPerson(match.id);
+    else toast("No se encontró ninguna persona con ese nombre.");
+  });
+
+  function centerOnPerson(id){
+    if(!lastRenderMeta || !lastRenderMeta.coords[id]){
+      if(focusAncestryId){ focusAncestryId = null; }
+      render();
+    }
+    if(!lastRenderMeta || !lastRenderMeta.coords[id]) return;
+    const c = lastRenderMeta.coords[id];
+    const midX = c.x + lastRenderMeta.offX + CARD_W/2;
+    const midY = c.y + lastRenderMeta.offY + CARD_H/2;
+    view.scale = 1.4;
+    view.tx = lastRenderMeta.totalW/2 - view.scale*midX;
+    view.ty = lastRenderMeta.totalH/2 - view.scale*midY;
+    applyTransform();
+  }
 
   // ---------------- Panel: Add / Edit ----------------
   function personOptions(excludeId, currentVal){
     let html = `<option value="">— Sin especificar —</option>`;
-    personsList().forEach(p=>{
-      if(p.id===excludeId) return;
-      html += `<option value="${p.id}" ${p.id===currentVal?"selected":""}>${fullName(p)}</option>`;
-    });
+    personsList()
+      .filter(p=>p.id!==excludeId)
+      .sort((a,b)=> fullName(a).localeCompare(fullName(b), 'es', {sensitivity:'base'}))
+      .forEach(p=>{
+        html += `<option value="${p.id}" ${p.id===currentVal?"selected":""}>${fullName(p)}</option>`;
+      });
     return html;
   }
 
@@ -966,10 +1041,31 @@
     showPanel();
   }
 
-  function showPanel(){ $("#panel").classList.add("show"); $("#overlay").classList.add("show"); }
+  function showPanel(){ closeIndexPanel(); $("#panel").classList.add("show"); $("#overlay").classList.add("show"); }
   function closePanel(){ $("#panel").classList.remove("show"); $("#overlay").classList.remove("show"); }
   $("#panelClose").onclick = closePanel;
-  $("#overlay").onclick = closePanel;
+  $("#overlay").onclick = ()=>{ closePanel(); closeIndexPanel(); };
+
+  function renderIndexList(){
+    const filter = $("#indexFilter").value.trim().toLowerCase();
+    const list = personsList()
+      .filter(p=> !filter || fullName(p).toLowerCase().includes(filter))
+      .sort((a,b)=> fullName(a).localeCompare(fullName(b), 'es', {sensitivity:'base'}));
+    $("#indexList").innerHTML = list.length ? list.map(p=>`
+      <div class="index-item" data-id="${p.id}">
+        <span class="nm">${escapeHtml(fullName(p))}</span>
+        <span class="dt">${dateRange(p)}</span>
+      </div>
+    `).join("") : `<div style="padding:16px;color:#9c8c72;font-size:13.5px;">Sin resultados.</div>`;
+    $("#indexList").querySelectorAll(".index-item").forEach(el=>{
+      el.onclick = ()=>{ closeIndexPanel(); openDetail(el.dataset.id); };
+    });
+  }
+  function openIndexPanel(){ closePanel(); renderIndexList(); $("#indexPanel").classList.add("show"); $("#overlay").classList.add("show"); }
+  function closeIndexPanel(){ $("#indexPanel").classList.remove("show"); $("#overlay").classList.remove("show"); }
+  $("#btnIndex").onclick = openIndexPanel;
+  $("#indexClose").onclick = closeIndexPanel;
+  $("#indexFilter").addEventListener("input", renderIndexList);
 
   function escapeHtml(s){ return (s||"").replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
   function escapeAttr(s){ return (s||"").replace(/"/g,"&quot;"); }
@@ -1002,6 +1098,75 @@
     a.click();
     toast("Copia de seguridad descargada.");
   };
+
+  $("#btnExportPng").onclick = ()=> exportPng();
+
+  function resolveCssVars(names){
+    const styles = getComputedStyle(document.documentElement);
+    const map = {};
+    names.forEach(n=> map[n] = styles.getPropertyValue(n).trim());
+    return map;
+  }
+
+  function exportPng(){
+    if(!lastRenderMeta){ toast("Añade al menos una persona antes de exportar."); return; }
+    const vars = resolveCssVars(["--paper","--paper-line","--ink","--garnet","--gold","--neutral","--card-bg"]);
+    const { totalW, totalH } = lastRenderMeta;
+
+    const clone = svgHost.cloneNode(true);
+    clone.removeAttribute("style");
+    clone.setAttribute("width", totalW);
+    clone.setAttribute("height", totalH);
+    const zoomGroup = clone.querySelector("#zoomGroup");
+    if(zoomGroup) zoomGroup.setAttribute("transform", "translate(0,0) scale(1)");
+    clone.querySelectorAll(".asc-toggle").forEach(el=> el.remove());
+
+    const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
+    style.textContent = `
+      text{font-family:'EB Garamond',serif;}
+      .card{fill:${vars['--card-bg']};stroke:${vars['--paper-line']};stroke-width:1.4;}
+      .node-name{font-family:'Cormorant Garamond',serif;font-weight:600;fill:${vars['--ink']};}
+      .node-dates{font-family:'Inter',sans-serif;fill:#7a6c56;}
+      .link-parent{fill:none;stroke:${vars['--gold']};stroke-width:1.6;opacity:.75;}
+      .link-spouse{stroke:${vars['--garnet']};stroke-width:1.4;opacity:.7;}
+      .gen-label{font-family:'Cormorant Garamond',serif;fill:${vars['--gold']};opacity:.55;font-style:italic;}
+      .gen-guide{stroke:${vars['--paper-line']};stroke-width:1;stroke-dasharray:2 5;}
+      .node-avatar-m{fill:${vars['--ink']};} .node-avatar-f{fill:${vars['--garnet']};} .node-avatar-x{fill:${vars['--neutral']};}
+    `;
+    clone.insertBefore(style, clone.firstChild);
+
+    const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    bg.setAttribute("x", 0); bg.setAttribute("y", 0);
+    bg.setAttribute("width", totalW); bg.setAttribute("height", totalH);
+    bg.setAttribute("fill", vars['--paper']);
+    clone.insertBefore(bg, clone.querySelector("style").nextSibling);
+
+    const svgString = new XMLSerializer().serializeToString(clone);
+    const svgBlob = new Blob([svgString], {type:"image/svg+xml;charset=utf-8"});
+    const url = URL.createObjectURL(svgBlob);
+
+    const img = new Image();
+    img.onload = ()=>{
+      const scale = 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = totalW*scale;
+      canvas.height = totalH*scale;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((pngBlob)=>{
+        if(!pngBlob){ toast("No se pudo generar la imagen."); return; }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(pngBlob);
+        a.download = (state.familyName||"arbol-genealogico").replace(/\s+/g,"_") + ".png";
+        a.click();
+        toast("Imagen del árbol descargada.");
+      }, "image/png");
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); toast("No se pudo generar la imagen del árbol."); };
+    img.src = url;
+  }
 
   $("#btnImport").onclick = ()=> $("#fileInput").click();
   $("#fileInput").addEventListener("change", (e)=>{
