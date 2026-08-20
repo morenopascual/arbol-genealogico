@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Árbol genealógico</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper: #F2E9D8;
+    --paper-dark: #E6D9BC;
+    --paper-line: #D9C8A0;
+    --ink: #2B2119;
+    --ink-soft: #4A3324;
+    --garnet: #7C2D3B;
+    --garnet-soft: #a85462;
+    --gold: #A9793A;
+    --gold-soft: #c99a5c;
+    --slate: #52607A;
+    --slate-soft: #7c8aa3;
+    --card-bg: #FBF6EA;
+    --shadow: rgba(43,33,25,0.22);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;background:var(--paper);color:var(--ink);font-family:'EB Garamond', serif;}
+  body{
+    background-image:
+      radial-gradient(circle at 10% 8%, rgba(169,121,58,0.10), transparent 40%),
+      radial-gradient(circle at 90% 85%, rgba(124,45,59,0.08), transparent 45%);
+    overflow:hidden;
+  }
+  .app{display:flex;flex-direction:column;height:100vh;}
+
+  /* ---------- Toolbar ---------- */
+  header.toolbar{
+    display:flex;align-items:center;gap:16px;
+    padding:14px 22px;
+    background:linear-gradient(180deg, var(--ink-soft), #3a281c);
+    color:var(--paper);
+    border-bottom:3px double var(--gold);
+    flex-wrap:wrap;
+    z-index:20;
+  }
+  .brand{display:flex;flex-direction:column;gap:2px;margin-right:8px;}
+  .brand .eyebrow{font-family:'Inter',sans-serif;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-soft);}
+  .brand input#familyName{
+    background:transparent;border:none;color:var(--paper);
+    font-family:'Cormorant Garamond',serif;font-weight:600;font-size:22px;
+    border-bottom:1px solid transparent;padding:0 2px;min-width:220px;
+  }
+  .brand input#familyName:hover, .brand input#familyName:focus{border-bottom:1px solid var(--gold-soft);outline:none;}
+  .toolbar .spacer{flex:1;}
+  .toolbar input#searchBox{
+    font-family:'Inter',sans-serif;font-size:13px;
+    background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.25);
+    color:var(--paper);padding:8px 12px;border-radius:20px;width:190px;
+  }
+  .toolbar input#searchBox::placeholder{color:rgba(242,233,216,0.55);}
+  .btn{
+    font-family:'Inter',sans-serif;font-size:12.5px;font-weight:600;letter-spacing:.02em;
+    border:1px solid var(--gold);background:transparent;color:var(--paper);
+    padding:8px 14px;border-radius:20px;cursor:pointer;
+    transition:background .15s, color .15s, transform .1s;
+    white-space:nowrap;
+  }
+  .btn:hover{background:var(--gold);color:var(--ink-soft);}
+  .btn:active{transform:scale(0.97);}
+  .btn.primary{background:var(--garnet);border-color:var(--garnet-soft);}
+  .btn.primary:hover{background:var(--garnet-soft);color:var(--paper);}
+  .btn.ghost{border-color:rgba(255,255,255,0.3);}
+  .icon-btn{
+    width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    border:1px solid rgba(255,255,255,0.3);background:rgba(255,255,255,0.06);color:var(--paper);
+    cursor:pointer;font-size:16px;line-height:1;
+  }
+  .icon-btn:hover{background:rgba(255,255,255,0.16);}
+
+  /* ---------- Canvas ---------- */
+  .canvas-wrap{position:relative;flex:1;overflow:hidden;background:var(--paper);}
+  .canvas-wrap.dragging{cursor:grabbing;}
+  #svgHost{width:100%;height:100%;display:block;cursor:grab;}
+  .empty-state{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;text-align:center;color:var(--ink-soft);pointer-events:none;
+  }
+  .empty-state h2{font-family:'Cormorant Garamond',serif;font-size:32px;font-weight:600;margin:0;}
+  .empty-state p{font-size:17px;max-width:380px;margin:0;opacity:.8;}
+
+  .zoom-controls{
+    position:absolute;bottom:22px;right:22px;display:flex;flex-direction:column;gap:6px;z-index:10;
+  }
+  .zoom-controls button{
+    width:38px;height:38px;border-radius:10px;border:1px solid var(--paper-line);
+    background:var(--card-bg);color:var(--ink-soft);font-size:18px;cursor:pointer;box-shadow:0 2px 6px var(--shadow);
+  }
+  .zoom-controls button:hover{background:var(--paper-dark);}
+
+  .legend{
+    position:absolute;bottom:22px;left:22px;background:var(--card-bg);border:1px solid var(--paper-line);
+    border-radius:10px;padding:10px 14px;font-family:'Inter',sans-serif;font-size:11.5px;color:var(--ink-soft);
+    box-shadow:0 2px 6px var(--shadow); display:flex; gap:14px; align-items:center;
+  }
+  .legend .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:5px;}
+
+  /* ---------- Side panel ---------- */
+  .overlay{
+    position:fixed;inset:0;background:rgba(43,33,25,0.35);z-index:30;
+    opacity:0;pointer-events:none;transition:opacity .2s;
+  }
+  .overlay.show{opacity:1;pointer-events:auto;}
+  .panel{
+    position:fixed;top:0;right:0;height:100%;width:420px;max-width:92vw;
+    background:var(--card-bg);z-index:31;box-shadow:-8px 0 24px var(--shadow);
+    transform:translateX(100%);transition:transform .25s ease;
+    display:flex;flex-direction:column;border-left:3px double var(--gold);
+  }
+  .panel.show{transform:translateX(0);}
+  .panel-head{
+    padding:20px 24px 14px;border-bottom:1px solid var(--paper-line);
+    display:flex;justify-content:space-between;align-items:flex-start;gap:10px;
+  }
+  .panel-head h3{font-family:'Cormorant Garamond',serif;font-size:24px;margin:0;font-weight:600;color:var(--ink-soft);}
+  .panel-head .close{cursor:pointer;font-size:20px;color:var(--ink-soft);background:none;border:none;line-height:1;padding:4px;}
+  .panel-body{padding:18px 24px 30px;overflow-y:auto;flex:1;}
+
+  .field{margin-bottom:14px;}
+  .field label{
+    display:block;font-family:'Inter',sans-serif;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--garnet);margin-bottom:5px;font-weight:600;
+  }
+  .field .hint{font-family:'Inter',sans-serif;font-size:10.5px;color:#8a7c66;margin-top:3px;}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  input[type=text], input[type=date], input[type=url], textarea, select{
+    width:100%;font-family:'EB Garamond',serif;font-size:15.5px;color:var(--ink);
+    background:#fff;border:1px solid var(--paper-line);border-radius:6px;padding:8px 10px;
+  }
+  textarea{resize:vertical;min-height:90px;line-height:1.45;}
+  input:focus, textarea:focus, select:focus{outline:2px solid var(--gold-soft);outline-offset:0;}
+  .sex-toggle{display:flex;gap:8px;}
+  .sex-toggle button{
+    flex:1;padding:8px;border-radius:6px;border:1px solid var(--paper-line);background:#fff;
+    font-family:'Inter',sans-serif;font-size:12.5px;cursor:pointer;color:var(--ink-soft);
+  }
+  .sex-toggle button.active{background:var(--ink-soft);color:var(--paper);border-color:var(--ink-soft);}
+
+  .chip-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+  .chip{
+    display:flex;align-items:center;gap:6px;background:var(--paper-dark);border:1px solid var(--paper-line);
+    border-radius:14px;padding:4px 10px 4px 12px;font-family:'Inter',sans-serif;font-size:12px;color:var(--ink-soft);
+  }
+  .chip button{border:none;background:none;cursor:pointer;color:var(--garnet);font-size:14px;line-height:1;padding:0;}
+  .add-relation-row{display:flex;gap:6px;margin-top:8px;}
+  .add-relation-row select{flex:1;}
+  .add-relation-row button{white-space:nowrap;}
+
+  .panel-actions{
+    display:flex;gap:10px;padding:16px 24px;border-top:1px solid var(--paper-line);background:var(--paper);
+  }
+  .panel-actions .btn{flex:1;text-align:center;color:var(--ink-soft);border-color:var(--ink-soft);}
+  .panel-actions .btn.danger{border-color:var(--garnet);color:var(--garnet);}
+  .panel-actions .btn.danger:hover{background:var(--garnet);color:#fff;}
+  .panel-actions .btn.save{background:var(--garnet);color:#fff;border-color:var(--garnet);}
+  .panel-actions .btn.save:hover{background:var(--garnet-soft);}
+
+  /* Detail (read-only) view */
+  .detail-meta{font-family:'Inter',sans-serif;font-size:12.5px;color:#8a7c66;margin-bottom:14px;}
+  .detail-bio{white-space:pre-wrap;line-height:1.65;font-size:16px;color:var(--ink);}
+  .detail-section-title{
+    font-family:'Inter',sans-serif;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--garnet);margin:18px 0 6px;font-weight:600;
+  }
+  .relation-link{display:block;padding:6px 0;font-size:15px;color:var(--slate);cursor:pointer;text-decoration:none;border-bottom:1px dotted var(--paper-line);}
+  .relation-link:hover{color:var(--garnet);}
+
+  /* SVG node styling */
+  .node-card rect.card{fill:var(--card-bg);stroke:var(--paper-line);stroke-width:1.4;filter:drop-shadow(0 2px 3px rgba(43,33,25,0.18));}
+  .node-card rect.card:hover{stroke:var(--garnet);}
+  .node-card.dim{opacity:.22;}
+  .node-card{cursor:pointer;}
+  .node-avatar-m{fill:var(--slate);} .node-avatar-f{fill:var(--garnet);} .node-avatar-x{fill:var(--gold);}
+  .node-name{font-family:'Cormorant Garamond',serif;font-weight:600;fill:var(--ink);}
+  .node-dates{font-family:'Inter',sans-serif;fill:#7a6c56;}
+  .link-parent{fill:none;stroke:var(--gold);stroke-width:1.6;opacity:.75;}
+  .link-spouse{stroke:var(--garnet);stroke-width:1.4;opacity:.7;}
+  .gen-label{font-family:'Cormorant Garamond',serif;fill:var(--gold);opacity:.55;font-style:italic;}
+  .gen-guide{stroke:var(--paper-line);stroke-width:1;stroke-dasharray:2 5;}
+
+  /* toast */
+  #toast{
+    position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);
+    background:var(--ink-soft);color:var(--paper);font-family:'Inter',sans-serif;font-size:13px;
+    padding:10px 18px;border-radius:20px;box-shadow:0 4px 14px var(--shadow);opacity:0;pointer-events:none;
+    transition:opacity .2s, transform .2s; z-index:60;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  #fileInput{display:none;}
+
+  /* ---------- Print ---------- */
+  @media print{
+    @page{ size: A3 landscape; margin: 12mm; }
+    header.toolbar, .zoom-controls, .legend, .panel, .overlay, #toast{ display:none !important; }
+    body{ background:#fff !important; overflow:visible !important; }
+    .canvas-wrap{ overflow:visible !important; height:auto !important; }
+    #svgHost{ width:100% !important; height:auto !important; }
+    .app{ height:auto !important; }
+    #printHeader{ display:block !important; }
+    #printBios{ display:block !important; page-break-before:always; }
+  }
+  #printHeader, #printBios{ display:none; }
+  #printHeader{
+    font-family:'Cormorant Garamond',serif; text-align:center; padding:10px 0 4px; color:var(--ink-soft);
+  }
+  #printHeader h1{font-size:34px;margin:0 0 2px;font-weight:700;}
+  #printHeader .sub{font-family:'Inter',sans-serif;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#8a7c66;}
+  #printBios{padding:20px 30px;font-family:'EB Garamond',serif;}
+  #printBios h2{font-family:'Cormorant Garamond',serif;font-size:26px;border-bottom:2px double var(--gold);padding-bottom:8px;color:var(--ink-soft);}
+  .bio-entry{margin-bottom:20px;break-inside:avoid;}
+  .bio-entry h3{font-family:'Cormorant Garamond',serif;font-size:19px;margin:0 0 2px;color:var(--ink-soft);}
+  .bio-entry .dates{font-family:'Inter',sans-serif;font-size:11px;color:#8a7c66;margin-bottom:4px;}
+  .bio-entry p{margin:0;line-height:1.55;font-size:14.5px;white-space:pre-wrap;}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="toolbar">
+    <div class="brand">
+      <span class="eyebrow">Árbol genealógico</span>
+      <input id="familyName" type="text" placeholder="Nombre de la familia…" />
+    </div>
+    <input id="searchBox" type="text" placeholder="Buscar por nombre…" />
+    <div class="spacer"></div>
+    <button class="btn primary" id="btnAdd">+ Añadir persona</button>
+    <button class="btn ghost" id="btnPrint">Imprimir</button>
+    <button class="btn ghost" id="btnExport">Exportar</button>
+    <button class="btn ghost" id="btnImport">Importar</button>
+    <button class="icon-btn" id="btnReset" title="Borrar todos los datos">⟲</button>
+    <input type="file" id="fileInput" accept="application/json" />
+  </header>
+
+  <div class="canvas-wrap" id="canvasWrap">
+    <div id="printHeader"><h1 id="printTitle">Árbol genealógico</h1><div class="sub" id="printDate"></div></div>
+    <svg id="svgHost"></svg>
+    <div class="empty-state" id="emptyState">
+      <h2>Aún no hay nadie en el árbol</h2>
+      <p>Pulsa «Añadir persona» para empezar a construir tu genealogía. Cada persona tendrá su propia ficha con biografía.</p>
+    </div>
+    <div class="zoom-controls">
+      <button id="zoomIn">+</button>
+      <button id="zoomReset">⤢</button>
+      <button id="zoomOut">–</button>
+    </div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--slate)"></span>Hombre</span>
+      <span><span class="dot" style="background:var(--garnet)"></span>Mujer</span>
+      <span><span class="dot" style="background:var(--gold)"></span>Sin especificar</span>
+    </div>
+    <div id="printBios"><h2>Semblanzas</h2><div id="printBiosList"></div></div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+
+<div class="panel" id="panel">
+  <div class="panel-head">
+    <h3 id="panelTitle">Nueva persona</h3>
+    <button class="close" id="panelClose">✕</button>
+  </div>
+  <div class="panel-body" id="panelBody"></div>
+  <div class="panel-actions" id="panelActions"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  const STORAGE_KEY = "family-tree-data";
+  const CARD_W = 190, CARD_H = 78, GAP_X = 36, GAP_Y = 130;
+  const ROMAN = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII","XIII","XIV","XV"];
+
+  let state = { familyName: "", people: {}, order: [] };
+  let selectedId = null;
+  let editingId = null;
+  let searchTerm = "";
+  let saveTimer = null;
+  let view = { scale: 1, tx: 0, ty: 0 };
+  let layoutCache = null;
+
+  const $ = (sel) => document.querySelector(sel);
+  const svgHost = $("#svgHost");
+  const canvasWrap = $("#canvasWrap");
+
+  function uid(){ return 'p' + Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4); }
+
+  function toast(msg){
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(()=>t.classList.remove("show"), 2200);
+  }
+
+  // ---------------- Storage (browser localStorage — works fully offline / on GitHub Pages) ----------------
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        const parsed = JSON.parse(raw);
+        if(parsed && parsed.people) state = parsed;
+      }
+    }catch(e){
+      // no existing data yet, or storage blocked — start fresh
+      toast("No se pudo leer el almacenamiento local del navegador.");
+    }
+    $("#familyName").value = state.familyName || "";
+    render();
+  }
+
+  function scheduleSave(){
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(()=>{
+      try{
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }catch(e){
+        toast("No se pudo guardar. El almacenamiento del navegador podría estar lleno o bloqueado.");
+      }
+    }, 500);
+  }
+
+  // ---------------- Data helpers ----------------
+  function personsList(){ return state.order.map(id=>state.people[id]).filter(Boolean); }
+  function childrenOf(id){ return personsList().filter(p => p.padreId===id || p.madreId===id); }
+  function spousesOf(p){ return (p.parejaIds||[]).map(id=>state.people[id]).filter(Boolean); }
+  function fullName(p){ return [p.nombre, p.apellidos].filter(Boolean).join(" ").trim() || "(Sin nombre)"; }
+  function yearOf(dateStr){ if(!dateStr) return ""; const m = dateStr.match(/^\d{4}/); return m? m[0] : dateStr; }
+  function dateRange(p){
+    const b = yearOf(p.fechaNacimiento), d = yearOf(p.fechaFallecimiento);
+    if(!b && !d) return "";
+    return (b||"?") + " – " + (d|| (p.vivo===false? "?" : ""));
+  }
+
+  function addPerson(data){
+    const id = uid();
+    state.people[id] = Object.assign({
+      id, nombre:"", apellidos:"", sexo:"x", fechaNacimiento:"", lugarNacimiento:"",
+      fechaFallecimiento:"", lugarFallecimiento:"", biografia:"", notas:"",
+      padreId:"", madreId:"", parejaIds:[], fotoUrl:""
+    }, data, {id});
+    state.order.push(id);
+    linkSpousesSymmetric(id);
+    scheduleSave();
+    return id;
+  }
+
+  function updatePerson(id, data){
+    if(!state.people[id]) return;
+    Object.assign(state.people[id], data, {id});
+    linkSpousesSymmetric(id);
+    scheduleSave();
+  }
+
+  function linkSpousesSymmetric(id){
+    const p = state.people[id];
+    if(!p) return;
+    (p.parejaIds||[]).forEach(spId=>{
+      const sp = state.people[spId];
+      if(sp){
+        sp.parejaIds = sp.parejaIds || [];
+        if(!sp.parejaIds.includes(id)) sp.parejaIds.push(id);
+      }
+    });
+  }
+
+  function deletePerson(id){
+    delete state.people[id];
+    state.order = state.order.filter(x=>x!==id);
+    Object.values(state.people).forEach(p=>{
+      if(p.padreId===id) p.padreId="";
+      if(p.madreId===id) p.madreId="";
+      if(p.parejaIds) p.parejaIds = p.parejaIds.filter(x=>x!==id);
+    });
+    scheduleSave();
+  }
+
+  // ---------------- Layout (simplified Sugiyama / barycenter) ----------------
+  function computeLayout(){
+    const people = personsList();
+    if(people.length===0) return null;
+    const gen = {};
+    people.forEach(p=>{ if(!p.padreId && !p.madreId) gen[p.id]=0; });
+
+    let changed = true, iter=0;
+    while(changed && iter < people.length+5){
+      changed = false; iter++;
+      people.forEach(p=>{
+        if(gen[p.id]!==undefined) return;
+        const pg = p.padreId!==undefined && gen[p.padreId];
+        const mg = p.madreId!==undefined && gen[p.madreId];
+        const known = [p.padreId, p.madreId].filter(pid=>pid && gen[pid]!==undefined).map(pid=>gen[pid]);
+        if(known.length>0){ gen[p.id] = Math.max(...known)+1; changed = true; }
+      });
+    }
+    // anyone still unknown (isolated, missing parent chain): treat as root
+    people.forEach(p=>{ if(gen[p.id]===undefined) gen[p.id]=0; });
+
+    // align spouses to same generation, then re-propagate a couple times
+    for(let pass=0; pass<3; pass++){
+      people.forEach(p=>{
+        (p.parejaIds||[]).forEach(spId=>{
+          if(gen[spId]===undefined) return;
+          const g = Math.max(gen[p.id], gen[spId]);
+          gen[p.id]=g; gen[spId]=g;
+        });
+      });
+      people.forEach(p=>{
+        const known = [p.padreId, p.madreId].filter(pid=>pid && gen[pid]!==undefined).map(pid=>gen[pid]);
+        if(known.length>0) gen[p.id] = Math.max(gen[p.id], Math.max(...known)+1);
+      });
+    }
+
+    const maxGen = Math.max(...Object.values(gen));
+    const rows = [];
+    for(let g=0; g<=maxGen; g++) rows.push(people.filter(p=>gen[p.id]===g));
+
+    // initial order = insertion order (already, since people is ordered by state.order)
+    let pos = {}; // id -> index within its row
+    rows.forEach(row=> row.forEach((p,i)=> pos[p.id]=i ));
+
+    function enforceSpouseAdjacency(row){
+      for(let i=0;i<row.length;i++){
+        const p = row[i];
+        (p.parejaIds||[]).forEach(spId=>{
+          const j = row.findIndex(x=>x.id===spId);
+          if(j!==-1 && Math.abs(j-i)!==1){
+            // move spouse to right after p
+            const [sp] = row.splice(j,1);
+            const newI = row.findIndex(x=>x.id===p.id);
+            row.splice(newI+1,0,sp);
+          }
+        });
+      }
+    }
+
+    function reindex(){ rows.forEach(row=> row.forEach((p,i)=> pos[p.id]=i )); }
+
+    for(let pass=0; pass<3; pass++){
+      // downward: order by parents' avg position
+      for(let g=1; g<rows.length; g++){
+        const row = rows[g];
+        const bary = row.map(p=>{
+          const parentPos = [p.padreId,p.madreId].filter(pid=>pid && pos[pid]!==undefined).map(pid=>pos[pid]);
+          const b = parentPos.length? parentPos.reduce((a,b)=>a+b,0)/parentPos.length : pos[p.id];
+          return {p, b};
+        });
+        bary.sort((a,b)=> a.b-b.b);
+        rows[g] = bary.map(x=>x.p);
+        enforceSpouseAdjacency(rows[g]);
+        reindex();
+      }
+      // upward: order by children's avg position
+      for(let g=rows.length-2; g>=0; g--){
+        const row = rows[g];
+        const bary = row.map(p=>{
+          const kids = childrenOf(p.id).filter(c=>gen[c.id]===g+1);
+          const kidPos = kids.map(c=>pos[c.id]).filter(v=>v!==undefined);
+          const b = kidPos.length? kidPos.reduce((a,b)=>a+b,0)/kidPos.length : pos[p.id];
+          return {p, b};
+        });
+        bary.sort((a,b)=> a.b-b.b);
+        rows[g] = bary.map(x=>x.p);
+        enforceSpouseAdjacency(rows[g]);
+        reindex();
+      }
+    }
+
+    // final coordinates
+    const coords = {};
+    rows.forEach((row,g)=>{
+      row.forEach((p,i)=>{
+        coords[p.id] = { x: i*(CARD_W+GAP_X), y: g*(CARD_H+GAP_Y), gen:g };
+      });
+    });
+
+    return { gen, rows, coords, maxGen };
+  }
+
+  // ---------------- Rendering ----------------
+  function svgEl(tag, attrs){
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for(const k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+
+  function render(){
+    const people = personsList();
+    $("#emptyState").style.display = people.length? "none":"flex";
+    layoutCache = computeLayout();
+    svgHost.innerHTML = "";
+    $("#printTitle").textContent = state.familyName || "Árbol genealógico";
+    $("#printDate").textContent = "Generado el " + new Date().toLocaleDateString('es-ES', {year:'numeric',month:'long',day:'numeric'});
+    if(!layoutCache) return;
+
+    const { rows, coords, maxGen } = layoutCache;
+    let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+    Object.values(coords).forEach(c=>{
+      minX=Math.min(minX,c.x); maxX=Math.max(maxX,c.x+CARD_W);
+      minY=Math.min(minY,c.y); maxY=Math.max(maxY,c.y+CARD_H);
+    });
+    const pad = 100;
+    const totalW = (maxX-minX)+pad*2, totalH = (maxY-minY)+pad*2;
+    const offX = pad-minX, offY = pad-minY;
+
+    svgHost.setAttribute("viewBox", `0 0 ${totalW} ${totalH}`);
+
+    const g = svgEl("g", {id:"zoomGroup", transform:`translate(${view.tx},${view.ty}) scale(${view.scale})`});
+    svgHost.appendChild(g);
+
+    // generation guides + roman numeral labels
+    for(let gi=0; gi<=maxGen; gi++){
+      const y = gi*(CARD_H+GAP_Y)+offY+CARD_H/2;
+      g.appendChild(svgEl("line", {x1:0,y1:y,x2:totalW,y2:y,class:"gen-guide"}));
+      const label = svgEl("text", {x:14, y:y-CARD_H/2-14, class:"gen-label", "font-size":15});
+      label.textContent = "Generación " + (ROMAN[gi]||(gi+1));
+      g.appendChild(label);
+    }
+
+    // links: parent -> child
+    people.forEach(p=>{
+      if(!coords[p.id]) return;
+      const cx = coords[p.id];
+      const parents = [p.padreId, p.madreId].filter(pid=>pid && coords[pid]);
+      if(parents.length===0) return;
+      let startX, startY;
+      if(parents.length===2){
+        const a = coords[parents[0]], b = coords[parents[1]];
+        startX = (a.x+b.x)/2 + CARD_W/2 + offX;
+        startY = Math.max(a.y,b.y) + CARD_H + offY;
+      } else {
+        const a = coords[parents[0]];
+        startX = a.x + CARD_W/2 + offX;
+        startY = a.y + CARD_H + offY;
+      }
+      const endX = cx.x + CARD_W/2 + offX, endY = cx.y + offY;
+      const midY = (startY+endY)/2;
+      const path = `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
+      g.appendChild(svgEl("path", {d:path, class:"link-parent"}));
+    });
+
+    // links: spouses
+    const drawnPairs = new Set();
+    people.forEach(p=>{
+      (p.parejaIds||[]).forEach(spId=>{
+        const key = [p.id,spId].sort().join("-");
+        if(drawnPairs.has(key)) return;
+        drawnPairs.add(key);
+        if(!coords[p.id] || !coords[spId]) return;
+        const a = coords[p.id], b = coords[spId];
+        if(a.gen!==b.gen) return;
+        const y = a.y + CARD_H/2 + offY;
+        const x1 = (a.x < b.x? a.x+CARD_W : a.x) + offX;
+        const x2 = (a.x < b.x? b.x : b.x+CARD_W) + offX;
+        g.appendChild(svgEl("line", {x1,y1:y,x2,y2:y,class:"link-spouse"}));
+        const mx = (x1+x2)/2;
+        g.appendChild(svgEl("circle", {cx:mx, cy:y, r:4, fill:"var(--garnet)"}));
+      });
+    });
+
+    // nodes
+    people.forEach(p=>{
+      const c = coords[p.id];
+      if(!c) return;
+      const x = c.x+offX, y = c.y+offY;
+      const match = searchTerm && fullName(p).toLowerCase().includes(searchTerm.toLowerCase());
+      const dim = searchTerm && !match;
+
+      const node = svgEl("g", {class:"node-card"+(dim?" dim":""), transform:`translate(${x},${y})`, "data-id":p.id});
+      node.appendChild(svgEl("rect", {class:"card", width:CARD_W, height:CARD_H, rx:8, ry:8}));
+
+      const avatarClass = p.sexo==="m"?"node-avatar-m":p.sexo==="f"?"node-avatar-f":"node-avatar-x";
+      node.appendChild(svgEl("circle", {cx:26, cy:CARD_H/2, r:16, class:avatarClass, opacity:.85}));
+      const initials = ((p.nombre||"?")[0]||"").toUpperCase() + ((p.apellidos||"")[0]||"").toUpperCase();
+      const initTxt = svgEl("text", {x:26, y:CARD_H/2+5, "text-anchor":"middle", "font-size":13, fill:"#fff", "font-family":"Inter, sans-serif", "font-weight":600});
+      initTxt.textContent = initials;
+      node.appendChild(initTxt);
+
+      const nameTxt = svgEl("text", {x:50, y:CARD_H/2-6, class:"node-name", "font-size":16});
+      let nm = fullName(p);
+      if(nm.length>17) nm = nm.slice(0,16)+"…";
+      nameTxt.textContent = nm;
+      node.appendChild(nameTxt);
+
+      const datesTxt = svgEl("text", {x:50, y:CARD_H/2+15, class:"node-dates", "font-size":11.5});
+      datesTxt.textContent = dateRange(p);
+      node.appendChild(datesTxt);
+
+      node.addEventListener("click", ()=> openDetail(p.id));
+      g.appendChild(node);
+    });
+  }
+
+  // ---------------- Zoom / Pan ----------------
+  function applyTransform(){
+    const zg = $("#zoomGroup");
+    if(zg) zg.setAttribute("transform", `translate(${view.tx},${view.ty}) scale(${view.scale})`);
+  }
+  $("#zoomIn").onclick = ()=>{ view.scale = Math.min(2.5, view.scale*1.15); applyTransform(); };
+  $("#zoomOut").onclick = ()=>{ view.scale = Math.max(0.25, view.scale/1.15); applyTransform(); };
+  $("#zoomReset").onclick = ()=>{ view = {scale:1,tx:0,ty:0}; applyTransform(); };
+
+  let dragging=false, dragStart={x:0,y:0}, viewStart={tx:0,ty:0};
+  svgHost.addEventListener("mousedown", (e)=>{
+    if(e.target.closest(".node-card")) return;
+    dragging = true; dragStart={x:e.clientX,y:e.clientY}; viewStart={tx:view.tx,ty:view.ty};
+    canvasWrap.classList.add("dragging");
+  });
+  window.addEventListener("mousemove",(e)=>{
+    if(!dragging) return;
+    view.tx = viewStart.tx + (e.clientX-dragStart.x);
+    view.ty = viewStart.ty + (e.clientY-dragStart.y);
+    applyTransform();
+  });
+  window.addEventListener("mouseup", ()=>{ dragging=false; canvasWrap.classList.remove("dragging"); });
+  svgHost.addEventListener("wheel", (e)=>{
+    e.preventDefault();
+    const delta = e.deltaY>0? 0.92:1.08;
+    view.scale = Math.min(2.5, Math.max(0.25, view.scale*delta));
+    applyTransform();
+  }, {passive:false});
+
+  // ---------------- Search ----------------
+  $("#searchBox").addEventListener("input", (e)=>{ searchTerm = e.target.value; render(); });
+
+  // ---------------- Panel: Add / Edit ----------------
+  function personOptions(excludeId, currentVal){
+    let html = `<option value="">— Sin especificar —</option>`;
+    personsList().forEach(p=>{
+      if(p.id===excludeId) return;
+      html += `<option value="${p.id}" ${p.id===currentVal?"selected":""}>${fullName(p)}</option>`;
+    });
+    return html;
+  }
+
+  function openForm(id){
+    editingId = id || null;
+    const p = id ? state.people[id] : {nombre:"",apellidos:"",sexo:"x",fechaNacimiento:"",lugarNacimiento:"",fechaFallecimiento:"",lugarFallecimiento:"",biografia:"",notas:"",padreId:"",madreId:"",parejaIds:[],fotoUrl:""};
+    $("#panelTitle").textContent = id ? "Editar persona" : "Nueva persona";
+
+    $("#panelBody").innerHTML = `
+      <div class="field">
+        <label>Sexo</label>
+        <div class="sex-toggle" id="sexToggle">
+          <button type="button" data-v="m" class="${p.sexo==='m'?'active':''}">Hombre</button>
+          <button type="button" data-v="f" class="${p.sexo==='f'?'active':''}">Mujer</button>
+          <button type="button" data-v="x" class="${p.sexo==='x'?'active':''}">Otro / N.E.</button>
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Nombre</label><input id="fNombre" type="text" value="${escapeAttr(p.nombre)}"></div>
+        <div class="field"><label>Apellidos</label><input id="fApellidos" type="text" value="${escapeAttr(p.apellidos)}"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Fecha de nacimiento</label><input id="fNac" type="date" value="${p.fechaNacimiento||''}"></div>
+        <div class="field"><label>Lugar de nacimiento</label><input id="fLugarNac" type="text" value="${escapeAttr(p.lugarNacimiento)}"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Fecha de fallecimiento</label><input id="fDef" type="date" value="${p.fechaFallecimiento||''}"></div>
+        <div class="field"><label>Lugar de fallecimiento</label><input id="fLugarDef" type="text" value="${escapeAttr(p.lugarDef||p.lugarFallecimiento||'')}"></div>
+      </div>
+      <div class="field"><label>Foto (URL, opcional)</label><input id="fFoto" type="url" value="${escapeAttr(p.fotoUrl)}" placeholder="https://…"></div>
+
+      <div class="field">
+        <label>Padre</label>
+        <select id="fPadre">${personOptions(id, p.padreId)}</select>
+      </div>
+      <div class="field">
+        <label>Madre</label>
+        <select id="fMadre">${personOptions(id, p.madreId)}</select>
+      </div>
+      <div class="field">
+        <label>Cónyuge(s) / pareja(s)</label>
+        <div class="add-relation-row">
+          <select id="fParejaSelect">${personOptions(id, "")}</select>
+          <button type="button" class="btn ghost" id="btnAddPareja" style="color:var(--ink-soft);border-color:var(--ink-soft)">Añadir</button>
+        </div>
+        <div class="chip-list" id="parejaChips"></div>
+      </div>
+
+      <div class="field"><label>Biografía</label><textarea id="fBio" placeholder="Semblanza, hechos destacados, anécdotas…">${escapeHtml(p.biografia)}</textarea></div>
+      <div class="field"><label>Notas privadas</label><textarea id="fNotas" placeholder="Fuentes, dudas de investigación…" style="min-height:60px;">${escapeHtml(p.notas)}</textarea></div>
+    `;
+
+    let currentParejas = (p.parejaIds||[]).slice();
+    function renderChips(){
+      $("#parejaChips").innerHTML = currentParejas.map(pid=>{
+        const sp = state.people[pid];
+        if(!sp) return "";
+        return `<span class="chip">${fullName(sp)}<button type="button" data-id="${pid}">✕</button></span>`;
+      }).join("");
+      $("#parejaChips").querySelectorAll("button").forEach(b=>{
+        b.onclick = ()=>{ currentParejas = currentParejas.filter(x=>x!==b.dataset.id); renderChips(); };
+      });
+    }
+    renderChips();
+
+    $("#sexToggle").querySelectorAll("button").forEach(b=>{
+      b.onclick = ()=>{
+        $("#sexToggle").querySelectorAll("button").forEach(x=>x.classList.remove("active"));
+        b.classList.add("active");
+        $("#sexToggle").dataset.value = b.dataset.v;
+      };
+    });
+    $("#sexToggle").dataset.value = p.sexo||"x";
+
+    $("#btnAddPareja").onclick = ()=>{
+      const val = $("#fParejaSelect").value;
+      if(val && !currentParejas.includes(val)) { currentParejas.push(val); renderChips(); }
+    };
+
+    $("#panelActions").innerHTML = `
+      ${id? '<button class="btn danger" id="btnDelete">Eliminar</button>' : ''}
+      <button class="btn" id="btnCancel">Cancelar</button>
+      <button class="btn save" id="btnSave">Guardar</button>
+    `;
+    $("#btnCancel").onclick = closePanel;
+    $("#btnSave").onclick = ()=>{
+      const data = {
+        sexo: $("#sexToggle").dataset.value,
+        nombre: $("#fNombre").value.trim(),
+        apellidos: $("#fApellidos").value.trim(),
+        fechaNacimiento: $("#fNac").value,
+        lugarNacimiento: $("#fLugarNac").value.trim(),
+        fechaFallecimiento: $("#fDef").value,
+        lugarFallecimiento: $("#fLugarDef").value.trim(),
+        fotoUrl: $("#fFoto").value.trim(),
+        padreId: $("#fPadre").value,
+        madreId: $("#fMadre").value,
+        parejaIds: currentParejas,
+        biografia: $("#fBio").value,
+        notas: $("#fNotas").value
+      };
+      if(!data.nombre){ toast("Indica al menos un nombre."); return; }
+      if(id){ updatePerson(id, data); toast("Persona actualizada."); }
+      else { const newId = addPerson(data); toast("Persona añadida."); }
+      render();
+      closePanel();
+    };
+    if(id){
+      $("#btnDelete").onclick = ()=>{
+        if(confirm(`¿Eliminar a ${fullName(p)}? Esta acción no se puede deshacer.`)){
+          deletePerson(id); render(); closePanel(); toast("Persona eliminada.");
+        }
+      };
+    }
+
+    showPanel();
+  }
+
+  function openDetail(id){
+    const p = state.people[id];
+    if(!p) return;
+    selectedId = id;
+    $("#panelTitle").textContent = fullName(p);
+    const parents = [p.padreId,p.madreId].map(pid=>state.people[pid]).filter(Boolean);
+    const spouses = spousesOf(p);
+    const kids = childrenOf(id);
+
+    $("#panelBody").innerHTML = `
+      <div class="detail-meta">${dateRange(p)}${p.lugarNacimiento? " · "+escapeHtml(p.lugarNacimiento):""}</div>
+      ${p.fotoUrl? `<img src="${escapeAttr(p.fotoUrl)}" style="width:100%;border-radius:8px;margin-bottom:14px;object-fit:cover;max-height:220px;" onerror="this.style.display='none'">`:""}
+      <div class="detail-bio">${escapeHtml(p.biografia)||'<em style="color:#9c8c72;">Sin biografía todavía.</em>'}</div>
+      ${parents.length? `<div class="detail-section-title">Padres</div>` + parents.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("") : ""}
+      ${spouses.length? `<div class="detail-section-title">Pareja(s)</div>` + spouses.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("") : ""}
+      ${kids.length? `<div class="detail-section-title">Hijos</div>` + kids.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("") : ""}
+      ${p.notas? `<div class="detail-section-title">Notas</div><div class="detail-bio" style="font-size:14px;color:#6e6250;">${escapeHtml(p.notas)}</div>` : ""}
+    `;
+    $("#panelBody").querySelectorAll(".relation-link").forEach(a=> a.onclick = ()=> openDetail(a.dataset.id));
+
+    $("#panelActions").innerHTML = `<button class="btn save" id="btnEdit" style="flex:none;padding:8px 22px;">Editar ficha</button>`;
+    $("#btnEdit").onclick = ()=> openForm(id);
+    showPanel();
+  }
+
+  function showPanel(){ $("#panel").classList.add("show"); $("#overlay").classList.add("show"); }
+  function closePanel(){ $("#panel").classList.remove("show"); $("#overlay").classList.remove("show"); }
+  $("#panelClose").onclick = closePanel;
+  $("#overlay").onclick = closePanel;
+
+  function escapeHtml(s){ return (s||"").replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+  function escapeAttr(s){ return (s||"").replace(/"/g,"&quot;"); }
+
+  // ---------------- Toolbar actions ----------------
+  $("#btnAdd").onclick = ()=> openForm(null);
+  $("#familyName").addEventListener("input", (e)=>{ state.familyName = e.target.value; scheduleSave(); });
+
+  $("#btnPrint").onclick = ()=>{
+    buildPrintBios();
+    window.print();
+  };
+
+  function buildPrintBios(){
+    const list = personsList().slice().sort((a,b)=> (yearOf(a.fechaNacimiento)||"9999").localeCompare(yearOf(b.fechaNacimiento)||"9999"));
+    $("#printBiosList").innerHTML = list.map(p=>`
+      <div class="bio-entry">
+        <h3>${escapeHtml(fullName(p))}</h3>
+        <div class="dates">${dateRange(p)}${p.lugarNacimiento? " · "+escapeHtml(p.lugarNacimiento):""}</div>
+        <p>${escapeHtml(p.biografia)||"—"}</p>
+      </div>
+    `).join("");
+  }
+
+  $("#btnExport").onclick = ()=>{
+    const blob = new Blob([JSON.stringify(state,null,2)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (state.familyName||"arbol-genealogico").replace(/\s+/g,"_") + ".json";
+    a.click();
+    toast("Copia de seguridad descargada.");
+  };
+
+  $("#btnImport").onclick = ()=> $("#fileInput").click();
+  $("#fileInput").addEventListener("change", (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const parsed = JSON.parse(reader.result);
+        if(!parsed.people) throw new Error("formato inválido");
+        if(confirm("Importar sustituirá los datos actuales del árbol. ¿Continuar?")){
+          state = parsed;
+          $("#familyName").value = state.familyName||"";
+          scheduleSave();
+          render();
+          toast("Árbol importado correctamente.");
+        }
+      }catch(err){ toast("El archivo no es un árbol genealógico válido."); }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  });
+
+  $("#btnReset").onclick = ()=>{
+    if(confirm("Esto borrará todas las personas del árbol de forma permanente. ¿Continuar?")){
+      state = { familyName: state.familyName, people:{}, order:[] };
+      scheduleSave();
+      render();
+      toast("Árbol reiniciado.");
+    }
+  };
+
+  loadState();
+})();
+</script>
+</body>
+</html>
