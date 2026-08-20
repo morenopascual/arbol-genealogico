@@ -172,6 +172,12 @@
   }
   .relation-link{display:block;padding:6px 0;font-size:15px;color:var(--slate);cursor:pointer;text-decoration:none;border-bottom:1px dotted var(--paper-line);}
   .relation-link:hover{color:var(--garnet);}
+  .rel-add-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;margin-bottom:4px;}
+  .rel-add-btn{
+    font-family:'Inter',sans-serif;font-size:11.5px;font-weight:600;color:var(--garnet);
+    background:transparent;border:1px dashed var(--garnet-soft);border-radius:14px;padding:5px 12px;cursor:pointer;
+  }
+  .rel-add-btn:hover{background:var(--garnet);color:#fff;border-style:solid;}
 
   /* SVG node styling */
   .node-card rect.card{fill:var(--card-bg);stroke:var(--paper-line);stroke-width:1.4;filter:drop-shadow(0 2px 3px rgba(43,33,25,0.18));}
@@ -372,6 +378,16 @@
         if(!sp.parejaIds.includes(id)) sp.parejaIds.push(id);
       }
     });
+  }
+
+  function addSpouseLink(idA, idB){
+    const a = state.people[idA], b = state.people[idB];
+    if(!a || !b) return;
+    a.parejaIds = a.parejaIds || [];
+    b.parejaIds = b.parejaIds || [];
+    if(!a.parejaIds.includes(idB)) a.parejaIds.push(idB);
+    if(!b.parejaIds.includes(idA)) b.parejaIds.push(idA);
+    scheduleSave();
   }
 
   function deletePerson(id){
@@ -643,10 +659,17 @@
     return html;
   }
 
-  function openForm(id){
+  function openForm(id, context){
     editingId = id || null;
     const p = id ? state.people[id] : {nombre:"",apellidos:"",sexo:"x",fechaNacimiento:"",lugarNacimiento:"",fechaFallecimiento:"",lugarFallecimiento:"",biografia:"",notas:"",padreId:"",madreId:"",parejaIds:[],fotoUrl:""};
-    $("#panelTitle").textContent = id ? "Editar persona" : "Nueva persona";
+
+    let titleText = id ? "Editar persona" : "Nueva persona";
+    if(!id && context && context.targetId && state.people[context.targetId]){
+      const targetName = fullName(state.people[context.targetId]);
+      const labels = { padre:"Nuevo padre de ", madre:"Nueva madre de ", conyuge:"Nuevo cónyuge de ", hijo:"Nuevo hijo/a de " };
+      titleText = (labels[context.relation]||"Nueva persona vinculada a ") + targetName;
+    }
+    $("#panelTitle").textContent = titleText;
 
     $("#panelBody").innerHTML = `
       <div class="field">
@@ -687,6 +710,15 @@
         </div>
         <div class="chip-list" id="parejaChips"></div>
       </div>
+      <div class="field">
+        <label>Hijos (personas ya existentes en el árbol)</label>
+        <div class="hint" style="margin-bottom:6px;">Útil si estás añadiendo un antepasado: enlaza aquí directamente a quien ya tienes en el árbol como su hijo o hija.</div>
+        <div class="add-relation-row">
+          <select id="fHijoSelect">${personOptions(id, "")}</select>
+          <button type="button" class="btn ghost" id="btnAddHijo" style="color:var(--ink-soft);border-color:var(--ink-soft)">Añadir</button>
+        </div>
+        <div class="chip-list" id="hijoChips"></div>
+      </div>
 
       <div class="field"><label>Biografía</label><textarea id="fBio" placeholder="Semblanza, hechos destacados, anécdotas…">${escapeHtml(p.biografia)}</textarea></div>
       <div class="field"><label>Notas privadas</label><textarea id="fNotas" placeholder="Fuentes, dudas de investigación…" style="min-height:60px;">${escapeHtml(p.notas)}</textarea></div>
@@ -704,6 +736,24 @@
       });
     }
     renderChips();
+
+    const originalHijos = id ? childrenOf(id).map(c=>c.id) : [];
+    let currentHijos = originalHijos.slice();
+    function renderHijoChips(){
+      $("#hijoChips").innerHTML = currentHijos.map(cid=>{
+        const c = state.people[cid];
+        if(!c) return "";
+        return `<span class="chip">${fullName(c)}<button type="button" data-id="${cid}">✕</button></span>`;
+      }).join("");
+      $("#hijoChips").querySelectorAll("button").forEach(b=>{
+        b.onclick = ()=>{ currentHijos = currentHijos.filter(x=>x!==b.dataset.id); renderHijoChips(); };
+      });
+    }
+    renderHijoChips();
+    $("#btnAddHijo").onclick = ()=>{
+      const val = $("#fHijoSelect").value;
+      if(val && !currentHijos.includes(val)) { currentHijos.push(val); renderHijoChips(); }
+    };
 
     $("#sexToggle").querySelectorAll("button").forEach(b=>{
       b.onclick = ()=>{
@@ -742,8 +792,35 @@
         notas: $("#fNotas").value
       };
       if(!data.nombre){ toast("Indica al menos un nombre."); return; }
+
+      let savedId = id;
       if(id){ updatePerson(id, data); toast("Persona actualizada."); }
-      else { const newId = addPerson(data); toast("Persona añadida."); }
+      else { savedId = addPerson(data); toast("Persona añadida."); }
+
+      // apply "Hijos" chip changes: link/unlink existing people as children of the saved person
+      const hijoField = data.sexo === "f" ? "madreId" : "padreId";
+      currentHijos.forEach(cid=>{
+        if(!originalHijos.includes(cid)) updatePerson(cid, { [hijoField]: savedId });
+      });
+      originalHijos.forEach(cid=>{
+        if(!currentHijos.includes(cid)){
+          const c = state.people[cid];
+          if(c && c[hijoField]===savedId) updatePerson(cid, { [hijoField]: "" });
+        }
+      });
+
+      // apply quick-add relation context (from the "+ Añadir padre/madre/cónyuge/hijo" buttons)
+      if(!id && context && context.targetId && state.people[context.targetId]){
+        const target = state.people[context.targetId];
+        if(context.relation === "padre") updatePerson(context.targetId, { padreId: savedId });
+        else if(context.relation === "madre") updatePerson(context.targetId, { madreId: savedId });
+        else if(context.relation === "conyuge") addSpouseLink(context.targetId, savedId);
+        else if(context.relation === "hijo"){
+          const field = target.sexo === "f" ? "madreId" : "padreId";
+          updatePerson(savedId, { [field]: context.targetId });
+        }
+      }
+
       render();
       closePanel();
     };
@@ -771,12 +848,27 @@
       <div class="detail-meta">${dateRange(p)}${p.lugarNacimiento? " · "+escapeHtml(p.lugarNacimiento):""}</div>
       ${p.fotoUrl? `<img src="${escapeAttr(p.fotoUrl)}" style="width:100%;border-radius:8px;margin-bottom:14px;object-fit:cover;max-height:220px;" onerror="this.style.display='none'">`:""}
       <div class="detail-bio">${escapeHtml(p.biografia)||'<em style="color:#9c8c72;">Sin biografía todavía.</em>'}</div>
-      ${parents.length? `<div class="detail-section-title">Padres</div>` + parents.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("") : ""}
-      ${spouses.length? `<div class="detail-section-title">Pareja(s)</div>` + spouses.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("") : ""}
-      ${kids.length? `<div class="detail-section-title">Hijos</div>` + kids.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("") : ""}
+      <div class="detail-section-title">Padres</div>
+      ${parents.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("")}
+      <div class="rel-add-row">
+        ${!p.padreId? `<button type="button" class="rel-add-btn" data-rel="padre">+ Añadir padre</button>`:""}
+        ${!p.madreId? `<button type="button" class="rel-add-btn" data-rel="madre">+ Añadir madre</button>`:""}
+      </div>
+
+      <div class="detail-section-title">Pareja(s)</div>
+      ${spouses.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("")}
+      <div class="rel-add-row"><button type="button" class="rel-add-btn" data-rel="conyuge">+ Añadir cónyuge</button></div>
+
+      <div class="detail-section-title">Hijos</div>
+      ${kids.map(x=>`<a class="relation-link" data-id="${x.id}">${fullName(x)}</a>`).join("")}
+      <div class="rel-add-row"><button type="button" class="rel-add-btn" data-rel="hijo">+ Añadir hijo</button></div>
+
       ${p.notas? `<div class="detail-section-title">Notas</div><div class="detail-bio" style="font-size:14px;color:#6e6250;">${escapeHtml(p.notas)}</div>` : ""}
     `;
     $("#panelBody").querySelectorAll(".relation-link").forEach(a=> a.onclick = ()=> openDetail(a.dataset.id));
+    $("#panelBody").querySelectorAll(".rel-add-btn").forEach(b=>{
+      b.onclick = ()=> openForm(null, { relation: b.dataset.rel, targetId: id });
+    });
 
     $("#panelActions").innerHTML = `<button class="btn save" id="btnEdit" style="flex:none;padding:8px 22px;">Editar ficha</button>`;
     $("#btnEdit").onclick = ()=> openForm(id);
