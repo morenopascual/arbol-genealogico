@@ -315,6 +315,9 @@
       <span><span class="dot" style="background:var(--ink)"></span>Hombre</span>
       <span><span class="dot" style="background:var(--garnet)"></span>Mujer</span>
       <span><span class="dot" style="background:var(--neutral)"></span>Sin especificar</span>
+      <span id="anchorBadge" style="display:none;border-left:1px solid var(--paper-line);padding-left:14px;">
+        ★ Referencia: <b id="anchorName" style="cursor:pointer;color:var(--garnet);"></b>
+      </span>
     </div>
     <div id="printBios"><h2>Semblanzas</h2><div id="printBiosList"></div></div>
   </div>
@@ -349,7 +352,7 @@
   const CARD_W = 226, CARD_H = 96, GAP_X = 38, GAP_Y = 148;
   const ROMAN = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII","XIII","XIV","XV"];
 
-  let state = { familyName: "", people: {}, order: [] };
+  let state = { familyName: "", people: {}, order: [], anchorId: null };
   let selectedId = null;
   let editingId = null;
   let searchTerm = "";
@@ -385,6 +388,7 @@
       // no existing data yet, or storage blocked — start fresh
       toast("No se pudo leer el almacenamiento local del navegador.");
     }
+    if(state.anchorId === undefined) state.anchorId = null;
     $("#familyName").value = state.familyName || "";
     render();
   }
@@ -496,37 +500,70 @@
     }
     if(people.length===0) return null;
     const localChildren = (id)=> people.filter(p => p.padreId===id || p.madreId===id);
+    const byId = {}; people.forEach(p=> byId[p.id]=p);
+
+    // Anchor-based generation: in ascendancy-focus mode the focused person is
+    // always the anchor (generation 0), so every ancestor's row reflects its
+    // real distance from them. Otherwise, use the user-chosen reference person
+    // if one is set. This avoids treating every branch's earliest known
+    // ancestor as "generation 0" regardless of how many generations back it is.
+    const anchorId = focusAncestryId || (state.anchorId && byId[state.anchorId] ? state.anchorId : null);
     const gen = {};
-    people.forEach(p=>{ if(!p.padreId && !p.madreId) gen[p.id]=0; });
 
-    let changed = true, iter=0;
-    while(changed && iter < people.length+5){
-      changed = false; iter++;
-      people.forEach(p=>{
-        if(gen[p.id]!==undefined) return;
-        const pg = p.padreId!==undefined && gen[p.padreId];
-        const mg = p.madreId!==undefined && gen[p.madreId];
-        const known = [p.padreId, p.madreId].filter(pid=>pid && gen[pid]!==undefined).map(pid=>gen[pid]);
-        if(known.length>0){ gen[p.id] = Math.max(...known)+1; changed = true; }
-      });
-    }
-    // anyone still unknown (isolated, missing parent chain): treat as root
-    people.forEach(p=>{ if(gen[p.id]===undefined) gen[p.id]=0; });
-
-    // align spouses to same generation, then re-propagate a couple times
-    for(let pass=0; pass<3; pass++){
-      people.forEach(p=>{
-        (p.parejaIds||[]).forEach(spId=>{
-          if(gen[spId]===undefined) return;
-          const g = Math.max(gen[p.id], gen[spId]);
-          gen[p.id]=g; gen[spId]=g;
+    if(anchorId && byId[anchorId]){
+      gen[anchorId] = 0;
+      const queue = [anchorId];
+      while(queue.length){
+        const uid = queue.shift();
+        const u = byId[uid];
+        if(!u) continue;
+        [u.padreId, u.madreId].forEach(pid=>{
+          if(pid && byId[pid] && gen[pid]===undefined){ gen[pid] = gen[uid]-1; queue.push(pid); }
         });
-      });
-      people.forEach(p=>{
-        const known = [p.padreId, p.madreId].filter(pid=>pid && gen[pid]!==undefined).map(pid=>gen[pid]);
-        if(known.length>0) gen[p.id] = Math.max(gen[p.id], Math.max(...known)+1);
-      });
+        localChildren(uid).forEach(c=>{
+          if(gen[c.id]===undefined){ gen[c.id] = gen[uid]+1; queue.push(c.id); }
+        });
+        (u.parejaIds||[]).forEach(sid=>{
+          if(byId[sid] && gen[sid]===undefined){ gen[sid] = gen[uid]; queue.push(sid); }
+        });
+      }
     }
+
+    // anyone not reachable from the anchor (a disconnected branch, or no
+    // anchor set at all): lay out that group internally with the old
+    // bottom-up method, then stack it below whatever the anchor already placed.
+    const unresolved = people.filter(p=> gen[p.id]===undefined);
+    if(unresolved.length){
+      const localGen = {};
+      unresolved.forEach(p=>{ if(!p.padreId && !p.madreId) localGen[p.id]=0; });
+      let changed=true, iter=0;
+      while(changed && iter<unresolved.length+5){
+        changed=false; iter++;
+        unresolved.forEach(p=>{
+          if(localGen[p.id]!==undefined) return;
+          const known=[p.padreId,p.madreId].filter(pid=>pid && localGen[pid]!==undefined).map(pid=>localGen[pid]);
+          if(known.length){ localGen[p.id]=Math.max(...known)+1; changed=true; }
+        });
+      }
+      unresolved.forEach(p=>{ if(localGen[p.id]===undefined) localGen[p.id]=0; });
+      for(let pass=0; pass<3; pass++){
+        unresolved.forEach(p=>{
+          (p.parejaIds||[]).forEach(spId=>{
+            if(localGen[spId]===undefined) return;
+            const g = Math.max(localGen[p.id], localGen[spId]);
+            localGen[p.id]=g; localGen[spId]=g;
+          });
+        });
+      }
+      const placedValues = Object.values(gen);
+      const shift = (placedValues.length? Math.max(...placedValues) : -1) + 2;
+      unresolved.forEach(p=> gen[p.id] = shift + localGen[p.id]);
+    }
+
+    // normalize so the smallest generation starts at row 0 (anchor-relative
+    // generations can be negative for ancestors above the anchor)
+    const minGen = Math.min(...Object.values(gen));
+    if(minGen !== 0) people.forEach(p=> gen[p.id] -= minGen);
 
     const maxGen = Math.max(...Object.values(gen));
     const rows = [];
@@ -616,6 +653,17 @@
     return lines.length ? lines : ["(Sin nombre)"];
   }
 
+  function updateAnchorBadge(){
+    const badge = $("#anchorBadge");
+    if(state.anchorId && state.people[state.anchorId]){
+      badge.style.display = "inline";
+      $("#anchorName").textContent = fullName(state.people[state.anchorId]);
+      $("#anchorName").onclick = ()=> openDetail(state.anchorId);
+    } else {
+      badge.style.display = "none";
+    }
+  }
+
   function updateAscendencyBanner(){
     const banner = $("#ascendencyBanner");
     if(focusAncestryId && state.people[focusAncestryId]){
@@ -641,6 +689,7 @@
     $("#printTitle").textContent = state.familyName || "Árbol genealógico";
     $("#printDate").textContent = "Generado el " + new Date().toLocaleDateString('es-ES', {year:'numeric',month:'long',day:'numeric'});
     updateAscendencyBanner();
+    updateAnchorBadge();
     if(!layoutCache){ lastRenderMeta = null; return; }
 
     const { rows, coords, maxGen, people } = layoutCache;
@@ -1030,11 +1079,25 @@
       <div class="rel-add-row"><button type="button" class="rel-add-btn" data-rel="hijo">+ Añadir hijo</button></div>
 
       ${p.notas? `<div class="detail-section-title">Notas</div><div class="detail-bio" style="font-size:14px;color:#6e6250;">${escapeHtml(p.notas)}</div>` : ""}
+
+      <div class="detail-section-title">Generación de referencia</div>
+      <div class="hint" style="margin-bottom:8px;">La persona de referencia se usa como generación 0: todas las demás se ordenan por su distancia real a ella (padres = -1, abuelos = -2…), en vez de agrupar por rama.</div>
+      <div class="rel-add-row">
+        <button type="button" class="rel-add-btn" id="btnToggleAnchor">
+          ${state.anchorId===id? "★ Es la persona de referencia (quitar)" : "☆ Usar como persona de referencia"}
+        </button>
+      </div>
     `;
     $("#panelBody").querySelectorAll(".relation-link").forEach(a=> a.onclick = ()=> openDetail(a.dataset.id));
-    $("#panelBody").querySelectorAll(".rel-add-btn").forEach(b=>{
+    $("#panelBody").querySelectorAll(".rel-add-btn[data-rel]").forEach(b=>{
       b.onclick = ()=> openForm(null, { relation: b.dataset.rel, targetId: id });
     });
+    $("#btnToggleAnchor").onclick = ()=>{
+      state.anchorId = (state.anchorId===id) ? null : id;
+      scheduleSave();
+      render();
+      openDetail(id);
+    };
 
     $("#panelActions").innerHTML = `<button class="btn save" id="btnEdit" style="flex:none;padding:8px 22px;">Editar ficha</button>`;
     $("#btnEdit").onclick = ()=> openForm(id);
@@ -1179,6 +1242,7 @@
         if(!parsed.people) throw new Error("formato inválido");
         if(confirm("Importar sustituirá los datos actuales del árbol. ¿Continuar?")){
           state = parsed;
+          if(state.anchorId === undefined) state.anchorId = null;
           $("#familyName").value = state.familyName||"";
           scheduleSave();
           render();
@@ -1192,7 +1256,7 @@
 
   $("#btnReset").onclick = ()=>{
     if(confirm("Esto borrará todas las personas del árbol de forma permanente. ¿Continuar?")){
-      state = { familyName: state.familyName, people:{}, order:[] };
+      state = { familyName: state.familyName, people:{}, order:[], anchorId: null };
       scheduleSave();
       render();
       toast("Árbol reiniciado.");
