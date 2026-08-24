@@ -228,7 +228,7 @@
   .node-avatar-m{fill:var(--ink);} .node-avatar-f{fill:var(--garnet);} .node-avatar-x{fill:var(--neutral);}
   .node-name{font-family:'Cormorant Garamond',serif;font-weight:600;fill:var(--ink);}
   .node-dates{font-family:'Inter',sans-serif;fill:#7a6c56;}
-  .link-parent{fill:none;stroke:var(--gold);stroke-width:1.6;opacity:.75;}
+  .link-parent{fill:none;stroke:var(--gold);stroke-width:1.6;opacity:.75;stroke-linejoin:round;}
   .link-spouse{stroke:var(--garnet);stroke-width:1.4;opacity:.7;}
   .gen-label{font-family:'Cormorant Garamond',serif;fill:var(--gold);opacity:.55;font-style:italic;}
   .gen-guide{stroke:var(--paper-line);stroke-width:1;stroke-dasharray:2 5;}
@@ -735,7 +735,7 @@
       }
       const endX = cx.x + CARD_W/2 + offX, endY = cx.y + offY;
       const midY = (startY+endY)/2;
-      const path = `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`;
+      const path = `M ${startX} ${startY} L ${startX} ${midY} L ${endX} ${midY} L ${endX} ${endY}`;
       g.appendChild(svgEl("path", {d:path, class:"link-parent"}));
     });
 
@@ -1190,7 +1190,7 @@
       .card{fill:${vars['--card-bg']};stroke:${vars['--paper-line']};stroke-width:1.4;}
       .node-name{font-family:'Cormorant Garamond',serif;font-weight:600;fill:${vars['--ink']};}
       .node-dates{font-family:'Inter',sans-serif;fill:#7a6c56;}
-      .link-parent{fill:none;stroke:${vars['--gold']};stroke-width:1.6;opacity:.75;}
+      .link-parent{fill:none;stroke:${vars['--gold']};stroke-width:1.6;opacity:.75;stroke-linejoin:round;}
       .link-spouse{stroke:${vars['--garnet']};stroke-width:1.4;opacity:.7;}
       .gen-label{font-family:'Cormorant Garamond',serif;fill:${vars['--gold']};opacity:.55;font-style:italic;}
       .gen-guide{stroke:${vars['--paper-line']};stroke-width:1;stroke-dasharray:2 5;}
